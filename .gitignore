@@ -1,0 +1,58 @@
+# Environment dan kredensial
+.env
+.env.*
+!/.env.example
+.env.backup
+.env.production
+.env~
+/auth.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Dependency
+/vendor
+/node_modules
+
+# Database lokal dan backup
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sql
+*.sql.gz
+*.dump
+/backup/
+/backups/
+/dumps/
+/database/backups/
+
+# Log, cache dan testing
+*.log
+.phpunit.result.cache
+/.phpunit.cache
+/storage/*.key
+/storage/pail
+
+# Build dan file publik hasil generate
+/public/build
+/public/fonts-manifest.dev.json
+/public/hot
+/public/storage
+
+# Konfigurasi editor dan development tools
+/.codex
+/.cursor/
+/.idea
+/.nova
+/.vscode
+/.zed
+.phpactor.json
+_ide_helper.php
+
+# Virtual machine dan file sistem operasi
+Homestead.json
+Homestead.yaml
+.DS_Store
+Thumbs.db
