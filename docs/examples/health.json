@@ -1,0 +1,7 @@
+{
+    "success": true,
+    "message": "API berjalan dengan baik.",
+    "data": {
+        "status": "ok"
+    }
+}

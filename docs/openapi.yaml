@@ -1,0 +1,112 @@
+openapi: 3.0.3
+
+info:
+  title: POS Minimarket Backend API
+  version: 0.1.0
+  description: >
+    Draft kontrak REST API berdasarkan PRD v2.2 dan CR-001.
+    Endpoint bisnis akan ditambahkan pada phase terkait.
+
+servers:
+  - url: http://127.0.0.1:8000/api/v1
+    description: Local Development
+
+tags:
+  - name: Health
+    description: Pemeriksaan status API
+
+paths:
+  /health:
+    get:
+      tags:
+        - Health
+      summary: Memeriksa status API
+      operationId: getHealth
+      security: []
+      responses:
+        '200':
+          description: API berjalan dengan baik
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                success: true
+                message: API berjalan dengan baik.
+                data:
+                  status: ok
+
+        '500':
+          description: Kesalahan internal server
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        data:
+          type: object
+          required:
+            - status
+          properties:
+            status:
+              type: string
+              enum:
+                - ok
+
+    ErrorResponse:
+      type: object
+      required:
+        - success
+        - message
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: Terjadi kesalahan pada server.
+
+    ValidationErrorResponse:
+      allOf:
+        - $ref: '#/components/schemas/ErrorResponse'
+        - type: object
+          required:
+            - errors
+          properties:
+            errors:
+              type: object
+              additionalProperties:
+                type: array
+                items:
+                  type: string
+
+    PaginationMeta:
+      type: object
+      required:
+        - current_page
+        - per_page
+        - total
+        - last_page
+      properties:
+        current_page:
+          type: integer
+        per_page:
+          type: integer
+        total:
+          type: integer
+        last_page:
+          type: integer
