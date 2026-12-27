@@ -2,84 +2,108 @@
 
 namespace Tests\Feature;
 
-use Illuminate\Support\Facades\Log;
+use Illuminate\Auth\AuthenticationException;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Validation\ValidationException;
+use RuntimeException;
 use Tests\TestCase;
 
-class ApiFoundationTest extends TestCase
+class ApiExceptionHandlerTest extends TestCase
 {
-    // Menguji akses dari origin Frontend yang diizinkan
-    public function test_allowed_origin(): void
+    // Menguji request tanpa autentikasi
+    public function test_unauthenticated_response(): void
     {
-        config([
-            'cors.allowed_origins' => [
-                'http://127.0.0.1:5173',
-            ],
-        ]);
+        Route::get('/api/v1/__test/unauthenticated', function () {
+            throw new AuthenticationException();
+        });
 
-        $this->withHeader('Origin', 'http://127.0.0.1:5173')
-            ->getJson('/api/v1/health')
-            ->assertOk()
-            ->assertHeader(
-                'Access-Control-Allow-Origin',
-                'http://127.0.0.1:5173'
-            );
+        $this->getJson('/api/v1/__test/unauthenticated')
+            ->assertUnauthorized()
+            ->assertJsonPath('success', false)
+            ->assertJsonStructure(['success', 'message']);
     }
 
-    // Memastikan origin yang tidak diizinkan tidak mendapat izin CORS
-    public function test_disallowed_origin(): void
+    // Menguji penolakan hak akses
+    public function test_forbidden_response(): void
     {
-        config([
-            'cors.allowed_origins' => [
-                'http://127.0.0.1:5173',
-            ],
-        ]);
+        Route::get('/api/v1/__test/forbidden', function () {
+            abort(403);
+        });
 
-        $this->withHeader('Origin', 'https://example.invalid')
-            ->getJson('/api/v1/health')
-            ->assertHeaderMissing('Access-Control-Allow-Origin');
+        $this->getJson('/api/v1/__test/forbidden')
+            ->assertForbidden()
+            ->assertJsonPath('success', false)
+            ->assertJsonStructure(['success', 'message']);
     }
 
-    // Menguji preflight request dari browser
-    public function test_cors_preflight_request(): void
+    // Menguji endpoint yang tidak ditemukan
+    public function test_not_found_response(): void
     {
-        config([
-            'cors.allowed_origins' => [
-                'http://127.0.0.1:5173',
-            ],
-        ]);
-
-        $this->options('/api/v1/health', [], [
-            'Origin' => 'http://127.0.0.1:5173',
-            'Access-Control-Request-Method' => 'GET',
-            'Access-Control-Request-Headers' => 'authorization',
-        ])
-            ->assertSuccessful()
-            ->assertHeader(
-                'Access-Control-Allow-Origin',
-                'http://127.0.0.1:5173'
-            );
+        $this->getJson('/api/v1/__test/not-found')
+            ->assertNotFound()
+            ->assertJsonPath('success', false)
+            ->assertJsonStructure(['success', 'message']);
     }
 
-    // Memastikan request logger tidak mencatat header atau body
-    public function test_api_request_logging(): void
+    // Menguji konflik aturan bisnis
+    public function test_conflict_response(): void
     {
-        Log::spy();
+        Route::get('/api/v1/__test/conflict', function () {
+            abort(409, 'Terjadi konflik transaksi.');
+        });
 
-        $this->withHeader('Authorization', 'Bearer dummy-test-token')
-            ->getJson('/api/v1/health')
-            ->assertOk();
+        $this->getJson('/api/v1/__test/conflict')
+            ->assertStatus(409)
+            ->assertJsonPath('success', false)
+            ->assertJsonStructure(['success', 'message']);
+    }
 
-        Log::shouldHaveReceived('info')
-            ->with(
-                'api.request',
-                \Mockery::on(function (array $context): bool {
-                    return $context['method'] === 'GET'
-                        && $context['route'] === 'api.v1.health'
-                        && $context['status'] === 200
-                        && isset($context['duration_ms'])
-                        && count($context) === 4;
-                })
-            )
-            ->once();
+    // Menguji kesalahan validasi input
+    public function test_validation_error_response(): void
+    {
+        Route::post('/api/v1/__test/validation', function () {
+            throw ValidationException::withMessages([
+                'username' => ['Username wajib diisi.'],
+            ]);
+        });
+
+        $this->postJson('/api/v1/__test/validation', [])
+            ->assertUnprocessable()
+            ->assertJsonPath('success', false)
+            ->assertJsonStructure([
+                'success',
+                'message',
+                'errors',
+            ])
+            ->assertJsonValidationErrors(['username']);
+    }
+
+    // Menguji response rate limiting
+    public function test_too_many_requests_response(): void
+    {
+        Route::get('/api/v1/__test/rate-limit', function () {
+            abort(429);
+        });
+
+        $this->getJson('/api/v1/__test/rate-limit')
+            ->assertStatus(429)
+            ->assertJsonPath('success', false)
+            ->assertJsonStructure(['success', 'message']);
+    }
+
+    // Memastikan error server tidak membocorkan informasi sensitif
+    public function test_internal_server_error_response(): void
+    {
+        config(['app.debug' => false]);
+
+        Route::get('/api/v1/__test/server-error', function () {
+            throw new RuntimeException('internal-test-secret');
+        });
+
+        $this->getJson('/api/v1/__test/server-error')
+            ->assertStatus(500)
+            ->assertJsonPath('success', false)
+            ->assertJsonStructure(['success', 'message'])
+            ->assertDontSee('internal-test-secret');
     }
 }

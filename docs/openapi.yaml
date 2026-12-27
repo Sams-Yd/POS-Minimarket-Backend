@@ -2,20 +2,32 @@ openapi: 3.0.3
 
 info:
   title: POS Minimarket Backend API
-  version: 0.1.0
+  version: 0.2.0
   description: >
     Draft kontrak REST API berdasarkan PRD v2.2 dan CR-001.
+    Mencakup fondasi API dan Authentication & Authorization B05.
     Endpoint bisnis akan ditambahkan pada phase terkait.
+    Payment API Contract dan seluruh keputusan OPEN/DRAFT
+    tetap dipertahankan.
 
+# Environment API
 servers:
   - url: http://127.0.0.1:8000/api/v1
     description: Local Development
+
+  - url: https://pos-minimarket-backend-production.up.railway.app/api/v1
+    description: Railway Staging - B05 deployment pending
 
 tags:
   - name: Health
     description: Pemeriksaan status API
 
+  - name: Authentication
+    description: Autentikasi dan profile pengguna Admin/Kasir
+
 paths:
+
+  # Endpoint pemeriksaan status API
   /health:
     get:
       tags:
@@ -37,14 +49,178 @@ paths:
                   status: ok
 
         '500':
-          description: Kesalahan internal server
+          $ref: '#/components/responses/InternalServerError'
+
+  # Endpoint login pengguna
+  /auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Login pengguna
+      description: >
+        Login menggunakan username dan password.
+        Rate limit awal adalah 5 request per username dan IP,
+        serta maksimal 30 request per IP dalam satu menit.
+        Akun tidak aktif tidak diperbolehkan login.
+      operationId: login
+      security: []
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+
+      responses:
+        '200':
+          description: Login berhasil
+          headers:
+            Cache-Control:
+              description: Mencegah penyimpanan response login pada cache
+              schema:
+                type: string
+                example: no-store
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/LoginResponse'
+
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # Endpoint profile pengguna
+  /auth/me:
+    get:
+      tags:
+        - Authentication
+      summary: Mendapatkan profile pengguna
+      description: >
+        Mengembalikan profile pengguna yang terautentikasi.
+        Dapat diakses oleh Admin dan Kasir dengan akun aktif.
+      operationId: getAuthenticatedUser
+
+      security:
+        - bearerAuth: []
+
+      responses:
+        '200':
+          description: Profile berhasil ditampilkan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileResponse'
+
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # Endpoint logout pengguna
+  /auth/logout:
+    post:
+      tags:
+        - Authentication
+      summary: Logout pengguna
+      description: >
+        Mencabut access token yang digunakan pada request.
+        Token yang telah dicabut tidak dapat digunakan kembali.
+      operationId: logout
+
+      security:
+        - bearerAuth: []
+
+      responses:
+        '200':
+          description: Logout berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogoutResponse'
+
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+        '500':
+          $ref: '#/components/responses/InternalServerError'
 
 components:
+
+  # Konfigurasi autentikasi Bearer Token
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Laravel Sanctum
+      description: >
+        Access token diperoleh melalui endpoint login.
+        Token dikirim menggunakan Authorization Bearer.
+        Token disimpan dalam memory browser pada MVP.
+
+  # Response error yang dapat digunakan kembali
+  responses:
+
+    Unauthorized:
+      description: Kredensial salah atau autentikasi tidak valid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    Forbidden:
+      description: Akses ditolak atau akun tidak aktif
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    ValidationError:
+      description: Validasi request gagal
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ValidationErrorResponse'
+
+    TooManyRequests:
+      description: Batas percobaan request terlampaui
+      headers:
+        Retry-After:
+          description: Waktu tunggu sebelum mencoba kembali dalam detik
+          schema:
+            type: integer
+            minimum: 0
+            example: 60
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    InternalServerError:
+      description: Kesalahan internal server
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
   schemas:
+
+    # Schema response health endpoint
     HealthResponse:
       type: object
       required:
@@ -67,6 +243,146 @@ components:
               enum:
                 - ok
 
+    # Schema request login
+    LoginRequest:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 64
+          example: admin_demo
+        password:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 255
+          writeOnly: true
+
+    # Schema role pengguna
+    UserRole:
+      type: string
+      enum:
+        - admin
+        - kasir
+      example: admin
+
+    # Schema profile pengguna
+    User:
+      type: object
+      required:
+        - id
+        - name
+        - username
+        - email
+        - role
+        - is_active
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          example: Admin Demo
+        username:
+          type: string
+          example: admin_demo
+        email:
+          type: string
+          format: email
+          example: admin@example.test
+        role:
+          $ref: '#/components/schemas/UserRole'
+        is_active:
+          type: boolean
+          example: true
+
+    # Schema data setelah login
+    LoginData:
+      type: object
+      required:
+        - user
+        - token
+        - token_type
+        - expires_at
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        token:
+          type: string
+          example: '<ACCESS_TOKEN>'
+        token_type:
+          type: string
+          enum:
+            - Bearer
+        expires_at:
+          type: string
+          format: date-time
+          example: '2026-12-28T06:00:00+00:00'
+          description: >
+            Waktu kedaluwarsa token.
+            Kebijakan final masa berlaku token masih OPEN.
+
+    # Schema response login
+    LoginResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Login berhasil.
+        data:
+          $ref: '#/components/schemas/LoginData'
+
+    # Schema response profile
+    ProfileResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Data pengguna berhasil ditampilkan.
+        data:
+          $ref: '#/components/schemas/User'
+
+    # Schema response logout
+    LogoutResponse:
+      type: object
+      required:
+        - success
+        - message
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Logout berhasil.
+        data:
+          type: object
+          nullable: true
+          enum:
+            - null
+          example: null
+
+    # Schema standar response error
     ErrorResponse:
       type: object
       required:
@@ -80,6 +396,7 @@ components:
           type: string
           example: Terjadi kesalahan pada server.
 
+    # Schema response validation error
     ValidationErrorResponse:
       allOf:
         - $ref: '#/components/schemas/ErrorResponse'
@@ -94,8 +411,12 @@ components:
                 items:
                   type: string
 
+    # Schema metadata pagination
     PaginationMeta:
       type: object
+      description: >
+        Default pagination adalah 15 item per halaman.
+        Maksimum pagination adalah 100 item per halaman.
       required:
         - current_page
         - per_page
@@ -104,9 +425,18 @@ components:
       properties:
         current_page:
           type: integer
+          minimum: 1
+          example: 1
         per_page:
           type: integer
+          minimum: 1
+          maximum: 100
+          example: 15
         total:
           type: integer
+          minimum: 0
+          example: 50
         last_page:
           type: integer
+          minimum: 1
+          example: 4
