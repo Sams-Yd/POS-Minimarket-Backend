@@ -17,7 +17,7 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        // Membatasi percobaan login berdasarkan username dan IP
+        // Membatasi percobaan login
         RateLimiter::for('auth-login', function (Request $request) {
             $input = $request->input('username');
 
@@ -25,17 +25,44 @@ class AppServiceProvider extends ServiceProvider
                 ? Str::lower(trim($input))
                 : '';
 
-            $ip = $request->ip() ?? 'unknown';
+            $ip = $this->resolveLoginIp($request);
 
             return [
-                // Membatasi total percobaan dari satu IP
+                // Membatasi total request per IP
                 Limit::perMinute(30)->by('ip:'.$ip),
 
-                // Membatasi percobaan untuk username dan IP yang sama
+                // Membatasi request per username dan IP
                 Limit::perMinute(5)->by(
                     'login:'.hash('sha256', $username.'|'.$ip)
                 ),
             ];
         });
+    }
+
+    // Menentukan IP berdasarkan konfigurasi deployment
+    private function resolveLoginIp(Request $request): string
+    {
+        if (config('login_security.trust_railway_edge') === true) {
+            $realIp = $request->header('X-Real-IP');
+
+            if (
+                is_string($realIp) &&
+                filter_var($realIp, FILTER_VALIDATE_IP) !== false
+            ) {
+                return $realIp;
+            }
+        }
+
+        // Menggunakan alamat koneksi langsung sebagai fallback
+        $remoteIp = $request->server('REMOTE_ADDR');
+
+        if (
+            is_string($remoteIp) &&
+            filter_var($remoteIp, FILTER_VALIDATE_IP) !== false
+        ) {
+            return $remoteIp;
+        }
+
+        return 'unknown';
     }
 }
